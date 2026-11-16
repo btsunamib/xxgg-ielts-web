@@ -15,7 +15,9 @@
  *   1. If `window.__XXGG_WEB_CONFIG__.localMode === false`, it does nothing.
  *   2. If `localStorage.token` holds a REAL account token (not starting with
  *      "local-"), it does nothing - a real login always wins.
- *   3. Otherwise it installs a device-local pseudo session, patches
+ *   3. Local sessions require explicit `localMode: true` configuration.
+ *      By default, stale local sessions are removed and a login reminder is shown.
+ *      When explicitly enabled, it installs a device-local pseudo session, patches
  *      `window.fetch`, and answers the practice API locally, backed by
  *      `localStorage["xxgg.local.v1"]`.
  *
@@ -173,7 +175,6 @@
   /* Activation gate                                                     */
   /* ------------------------------------------------------------------ */
   var cfg = safe(function () { return W.__XXGG_WEB_CONFIG__ || {}; }, {}) || {};
-  if (cfg.localMode === false) return;
 
   function disabledHandle(reason) {
     W.__xxggLocalMode = {
@@ -188,6 +189,70 @@
   }
 
   var existingToken = lsGet(TOKEN_KEY);
+  // Migrate the old automatic device login without deleting practice data.
+  if (cfg.localMode !== true && isLocalTokenValue(existingToken)) {
+    lsDel(TOKEN_KEY);
+    lsDel(USER_KEY);
+    existingToken = lsGet(TOKEN_KEY);
+  }
+
+  function showLoginReminder() {
+    var doc = W.document;
+    if (!doc.body || !doc.createElement) return;
+    var notice = doc.createElement('aside');
+    notice.id = 'xxgg-login-reminder';
+    notice.setAttribute('role', 'note');
+    notice.setAttribute('aria-label', '登录提醒');
+    notice.style.cssText = 'position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:2000;box-sizing:border-box;width:calc(100% - 32px);max-width:660px;padding:14px 16px;border:1px solid #d49b32;border-radius:12px;background:#fff8e6;color:#624211;box-shadow:0 4px 20px #0002;font:14px/1.6 system-ui,sans-serif;display:flex;align-items:center;gap:12px;';
+    var message = doc.createElement('span');
+    message.textContent = '请先登录账号：未登录或使用 Local Device 本地模式时，答案可能不准确，且没有解析。登录后再核对答案和查看解析。';
+    message.style.flex = '1';
+    var button = doc.createElement('button');
+    button.type = 'button';
+    button.textContent = '去登录';
+    button.style.cssText = 'flex:none;padding:8px 14px;border:0;border-radius:8px;background:#805511;color:white;font:inherit;cursor:pointer;';
+    button.addEventListener('click', function () {
+      // Reuse the application's own login dialog and authentication flow.
+      var login = doc.querySelector('.ielts-login-banner-btn');
+      if (!login) {
+        var items = doc.querySelectorAll('.ielts-sb-acct-pop-item');
+        for (var i = 0; i < items.length; i++) {
+          if (/登录\s*\/\s*注册/.test(items[i].textContent)) { login = items[i]; break; }
+        }
+      }
+      if (login) login.click();
+      else W.location.href = new URL('./#/', doc.baseURI || W.location.href).href;
+    });
+    notice.appendChild(message);
+    notice.appendChild(button);
+    var previous = null;
+    function sync() {
+      var token = lsGet(TOKEN_KEY);
+      var visible = !token || isLocalTokenValue(token);
+      if (visible === previous) return;
+      previous = visible;
+      if (visible) doc.body.appendChild(notice);
+      else if (notice.parentNode) notice.parentNode.removeChild(notice);
+    }
+    sync();
+    // Same-tab login writes do not emit a storage event. Observe Vue's render
+    // after login/logout, plus cross-tab storage changes.
+    if (typeof W.MutationObserver === 'function') {
+      new W.MutationObserver(sync).observe(doc.body, { childList: true, subtree: true });
+    }
+    if (W.addEventListener) W.addEventListener('storage', sync);
+  }
+  if (W.document.readyState === 'loading') {
+    W.document.addEventListener('DOMContentLoaded', showLoginReminder, { once: true });
+  } else {
+    showLoginReminder();
+  }
+
+  if (cfg.localMode !== true) {
+    disabledHandle(existingToken && !isLocalTokenValue(existingToken) ? 'real-account' : 'login-required');
+    return;
+  }
+
   if (existingToken && !isLocalTokenValue(existingToken)) {
     // A real account is signed in - local mode must stay completely out of
     // the way. We only publish a diagnostic handle.

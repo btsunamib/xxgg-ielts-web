@@ -15,8 +15,8 @@ const root = path.resolve(__dirname, '..');
 const contracts = JSON.parse(fs.readFileSync(path.join(__dirname, 'bundle-contracts.json'), 'utf8'));
 const bundleCache = new Map();
 function readBundle(file, encoding = 'utf8') {
-  const raw = fs.existsSync(file) ? fs.readFileSync(file, encoding) : '';
-  const relative = path.relative(root, file);
+  const raw = fs.existsSync(file) ? fs.readFileSync(file, encoding).replace(/\r\n/g, '\n') : '';
+  const relative = path.relative(root, file).split(path.sep).join('/');
   const contract = Object.entries(contracts).find(([oldName, c]) => c.path === relative || relative === 'assets/' + oldName)?.[1];
   if (!contract) return raw;
   const actual = fs.readFileSync(path.join(root, contract.path), 'utf8');
@@ -66,7 +66,7 @@ function harness({ initial = {}, fetch = async () => ok({}), local = false, comp
     document: {}, localStorage, sessionStorage, fetch, Response, Request, Headers, AbortController,
     location: { href: 'https://example.test/xxgg-ielts-web/' },
     __APP_CONFIG__: { practiceApiBaseUrl: 'https://api.test/api' },
-    __XXGG_WEB_CONFIG__: {}, dispatchEvent: event => events.push(event.type),
+    __XXGG_WEB_CONFIG__: { localMode: local }, dispatchEvent: event => events.push(event.type),
   };
   const ctx = vm.createContext({
     window, localStorage, URL, URLSearchParams, Response, Request, Headers, AbortController, Event,
