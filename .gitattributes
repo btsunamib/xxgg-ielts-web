@@ -1,0 +1,2 @@
+# The bundle contracts use exact source offsets and SHA-256 across platforms.
+assets/*.js text eol=lf

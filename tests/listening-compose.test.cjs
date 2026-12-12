@@ -80,14 +80,14 @@ function harness({ initial = {}, fetch = async () => ok({}), local = false, comp
   if (local) vm.runInContext(readBundle(path.join(root, 'xxgg-local-mode.js'), 'utf8'), ctx);
   if (compose) vm.runInContext(readBundle(path.join(root, 'xxgg-server-compose.js'), 'utf8'), ctx);
   const snippets = [
-    section(main, 'class U0', 'const Gt=new U0'), 'const Gt=new U0;',
+    section(main, 'let hf=0,webNew108623=', 'const Gt=new U0'), 'const Gt=new U0;',
     section(main, 'class Z0', 'const cs=new Z0'),
     section(main, 'class Sw', 'const tt=new Sw'),
     section(main, 'async function Cw', 'const du='),
     'const ow="MIXED_PRACTICE_ENTITLEMENT_REQUIRED",aw="HIGH_FREQUENCY_MORE_ROWS_ENTITLEMENT_REQUIRED";',
     section(main, 'function cw', 'const Ua='),
-    'const Ua="提交失败，请重试或返回查看答案",fw="网络超时，请检查网络后重试",lw="当前账号暂未开通组卷做题权限，请联系老师或助教开通后再试。";',
-    section(main, 'function pw', 'const Pi='),
+    'const lw="当前账号暂未开通组卷做题权限，请联系老师或助教开通后再试。";',
+    section(main, 'const Ua=', 'const Pi='),
     'globalThis.api=new Sw;globalThis.profile=new Z0;globalThis.auth=Gt;globalThis.submit=ZF;',
   ];
   vm.runInContext(snippets.join('\n'), ctx);
@@ -96,7 +96,7 @@ function harness({ initial = {}, fetch = async () => ok({}), local = false, comp
 const session = { token: 'account-token', user: JSON.stringify({ id: 'student-1' }) };
 function ordinaryExam(h, channel = 'listening') {
   const source = readBundle(path.join(root, 'assets/examDataService-BtCJRleA.js'), 'utf8');
-  Object.assign(h.ctx, { tt: 'https://api.test/api', We: h.api, Ae: h.auth, DOMException, oo: data => data, lt: value => String(value) === '1' ? 'listening' : value });
+  Object.assign(h.ctx, { webNew425: 'https://api.test/api', We: h.api, Ae: h.auth, DOMException, oo: data => data, lt: value => String(value) === '1' ? 'listening' : value });
   vm.runInContext(section(source, 'function Kn(t)', 'class to{')
     + '\n' + section(source, 'class to{', 'const go=new to')
     + '\nglobalThis.ordinary=new to;', h.ctx);
@@ -108,19 +108,40 @@ function submitState() {
 }
 
 function draftModule(h) {
-  const source = readBundle(path.join(root, 'assets/useExamTimerLifecycle-hzBFzOTc.js'), 'utf8');
   const listeners = new Map(), unmount = [];
   Object.assign(h.window, { addEventListener: (key, fn) => listeners.set(key, fn), removeEventListener() {} });
   Object.assign(h.ctx, { document: { addEventListener() {}, removeEventListener() {} },
     E: value => ({ value }), _e: fn => unmount.push(fn), tt: h.auth });
-  vm.runInContext('(()=>{\n' + section(main, 'function BD(', 'function cB(')
-    + '\nconst nt=BD,Se=No;\n'
-    + section(source, 'function zn(', 'const R=Object.freeze')
-    + '\nglobalThis.progress=jn(unit=>Yn("ielts_listening_progress",unit),Gn);'
-    + '\nglobalThis.connectDraft=(unit,getAnswers)=>zn(progress,unit,()=>({answers:getAnswers()}),()=>true);})();', h.ctx);
+  const raw = prefix => fs.readFileSync(path.join(root, Object.values(contracts).find(c => c.path.startsWith('assets/' + prefix + '-')).path), 'utf8');
+  const timer = raw('useExamTimerLifecycle');
+  const selection = raw('TextSelection');
+  Object.assign(h.ctx, { crypto, T: h.ctx.E, E: get => ({ get value() { return get(); } }), Ot: h.auth, Se: h.ctx._e });
+  vm.runInContext('(()=>{'
+    + section(raw('index'), 'function mK(e)', 'function Xk(')
+    + 'const $e=Jr,Qt=mK;'
+    + 'const {zn,Un,$n,Fn,Bn,Qn}=(()=>{' + section(selection, 'const Ot=n=>JSON.parse', 'const Re=n=>String') + 'return {zn,Un,$n,Fn,Bn,Qn}})();'
+    + 'const gt=zn,bt=Un,en=$n,tn=Fn,nn=Bn,rn=Qn;'
+    + section(timer, 'const ei="本次提交', 'function li(')
+    + section(timer, 'function Mi(e,t,n,s)', 'const K=Object.freeze')
+    + 'globalThis.progress=Di(unit=>Ri("ielts_listening_progress",unit),data=>({...xi(data),attemptSubmission:data.attemptSubmission}));'
+    + 'globalThis.connectDraft=(unit,getAnswers)=>Mi(progress,unit,()=>({answers:getAnswers()}),()=>true);})();', h.ctx);
   return { progress: h.ctx.progress, connect: h.ctx.connectDraft, listeners, unmount };
 }
 const draftKey = unit => `ielts_listening_progress:${unit}:owner:student-1`;
+
+test('a frozen submission keeps its request ID and original answers across a reload with full local storage', async () => {
+  const first = harness({ initial: session, rejectStorage: true });
+  const draft = draftModule(first).connect('unit-1', () => ({ 1: 'original' }));
+  await draft.restore(() => false);
+  const payload = draft.prepareSubmission(() => ({ parts: [{ id: 'part-1', answer: 'original' }] }));
+  assert.match(payload.clientSubmissionId, /^[a-f0-9-]{36}$/i);
+  const next = harness({ sharedStorage: first.localStorage, sharedSessionStorage: first.sessionStorage });
+  const retry = draftModule(next).connect('unit-1', () => ({ 1: 'changed' }));
+  await retry.restore(() => false);
+  const repeated = retry.prepareSubmission(() => assert.fail('must reuse the frozen submission'));
+  assert.equal(repeated.clientSubmissionId, payload.clientSubmissionId);
+  assert.equal(repeated.parts[0].answer, 'original');
+});
 
 test('quota on the writer marker no longer prevents ordinary requests; a failed request retains a reloadable session draft', async () => {
   let requests = 0, online = false;
@@ -598,7 +619,7 @@ test('saved answers stay visible when source exams are unavailable, and retry re
   assert.equal(reviewState(cached).byPart['part-1'].answers['1'], 'answer-1');
   assert.equal(reviewState(cached).byPart['part-1'].answerResults['1'].rightAnswer, 'answer-1');
   const service = readBundle(path.join(root, 'assets/examDataService-BtCJRleA.js'), 'utf8');
-  const runtime = vm.createContext({ tt: 'https://api.test/api', oo: value => value, console: { log() {} } });
+  const runtime = vm.createContext({ webNew425: 'https://api.test/api', oo: value => value, console: { log() {} } });
   vm.runInContext(section(service, 'class to{', 'const go=new to') + '\nglobalThis.exam=new to;', runtime);
   runtime.exam.setRuntimeData(cached, compositionId);
   assert.equal(runtime.exam.getPartsInfo().length, 4);
@@ -721,7 +742,7 @@ test('a failed analysis request leaves the saved answer and embedded explanation
   part.groups[0].questions[0].analyses = [{ content: 'Existing explanation', labelsOne: '解析' }];
   const ref = value => ({ value });
   Object.assign(h.ctx, {
-    d: ref('part-1'), Ou: (p, q) => `${p}::${q}`, $: { begin: () => ({}), isCurrent: () => true },
+    g: ref('part-1'), m: ref({}), d: ref('part-1'), Ou: (p, q) => `${p}::${q}`, $: { begin: () => ({}), isCurrent: () => true },
     L: ref('mixed:saved'), Te: ref({}), I: ref({ 1: { questionId: 'question-1', partId: 'part-1', groupId: 'group-1' } }),
     ze: { parts: [part] }, H: ref({ 1: { rightAnswer: 'answer-1', isCorrect: true } }),
     ie: ref(null), he: ref(false), Ve: h.api, Ne: () => {}, k: ref(null), D: () => {}, ct: v => v,
@@ -827,6 +848,70 @@ test('four-part listening submit reaches the mixed review with server answers an
   expectSession(reloaded);
 });
 
+test('mixed annotations stay with their own Part and each review reopens its server result', async () => {
+  const posts = [];
+  const upstream = async (url, init) => {
+    const pathname = new URL(url).pathname;
+    const unit = pathname.match(/units\/unit-(\d+)\/exam$/);
+    if (unit) return ok({ parts: [unitPart(Number(unit[1]))] });
+    if (pathname.endsWith('/attempts')) {
+      const body = JSON.parse(init.body);
+      posts.push(body);
+      return ok({ resultId: 'result-' + body.unitId, annotationSnapshot: body.annotationSnapshot });
+    }
+    if (pathname.endsWith('/review')) return ok({ parts: [unitPart(Number(pathname.split('/').at(-2).at(-1)), true)] });
+    throw Error(pathname);
+  };
+  const h = harness({ initial: initialComposition(), compose: true, fetch: upstream });
+  const annotations = slots.map(({ partId }, i) => ({ partId, id: 'note-' + i, type: 'note' }));
+  const result = await h.api.submitMixedPracticeAttempt(compositionId, {
+    ...submittedPaper(), annotationSnapshot: { version: 1, annotations },
+  });
+  assert.equal(posts.length, 4);
+  for (const [i, slot] of slots.entries()) {
+    const post = posts.find(p => p.unitId === slot.unitId);
+    assert.deepEqual(post.annotationSnapshot, { version: 1, annotations: [annotations[i]] });
+    assert.equal(result.children[i].resultId, 'result-' + slot.unitId);
+  }
+  const reload = harness({ sharedStorage: h.localStorage, compose: true, fetch: upstream });
+  const review = await reload.api.getMixedPracticeReview(compositionId);
+  for (const [i, child] of review.children.entries()) {
+    assert.equal(child.attemptResolution, 'pinned');
+    assert.equal(child.resultId, 'result-' + slots[i].unitId);
+    assert.equal(child.annotationSnapshot.annotations[0].partId, child.partId);
+  }
+  reload.localStorage.setItem('user', JSON.stringify({ id: 'other-student' }));
+  await assert.rejects(reload.api.getMixedPracticeReview(compositionId), error =>
+    error.status === 409 && error.businessReason === 'MIXED_PRACTICE_ACCOUNT_CHANGED');
+  assert.equal(posts.length, 4);
+});
+
+test('article notes, tags and highlight preferences use authenticated requests and revisions', async () => {
+  const requests = [];
+  const h = harness({ initial: session, fetch: async (url, init) => {
+    requests.push({ url: new URL(url), method: init.method, token: init.headers.token,
+      body: init.body && JSON.parse(init.body) });
+    return ok({});
+  } });
+  const note = { partId: 'p1', area: 'text', selectedText: 'example', startOffset: 4,
+    endOffset: 11, tagIds: ['tag1'], noteContent: 'review', clientRequestId: 'unique' };
+  await h.api.listArticleAnnotations('result/1', 'p1');
+  await h.api.createArticleAnnotation('result/1', note);
+  await h.api.updateArticleAnnotation('result/1', 'note1', { ...note, baseRevision: 2 });
+  await h.api.deleteArticleAnnotation('result/1', 'note1', 3);
+  await h.api.listArticleTags('reading');
+  await h.api.saveArticleHighlightPreference({ styleKey: 'ul-wavy', colorKey: 'green', noteColorKey: 'purple', baseRevision: 4 });
+  assert.ok(requests.every(r => r.token === session.token));
+  assert.deepEqual(requests.map(r => r.method), ['GET', 'POST', 'PUT', 'DELETE', 'GET', 'PUT']);
+  assert.match(requests[0].url.pathname, /results\/result%2F1\/article-annotations$/);
+  assert.equal(requests[0].url.searchParams.get('partId'), 'p1');
+  assert.deepEqual(requests[1].body.tagIds, ['tag1']);
+  assert.equal(requests[2].body.baseRevision, 2);
+  assert.equal(requests[3].url.searchParams.get('baseRevision'), '3');
+  assert.equal(requests[4].url.searchParams.get('mode'), 'reading');
+  assert.equal(requests[5].body.noteColorKey, 'purple');
+});
+
 test('an unhandled mixed GET permission refusal cannot become a global 401', async () => {
   const h = harness({ initial: session, compose: true, fetch: async () => json({ code: '403', msg: 'FORBIDDEN' }, 403) });
   await assert.rejects(() => h.api.request('/practice/v1/mixed-practice/extra-review-data'), error => {
@@ -883,11 +968,11 @@ test('a session renewal cannot clear or overwrite a login made while it was in f
     h.ctx.gs = () => !!h.localStorage.getItem('token');
     h.ctx.bl = () => h.localStorage.removeItem('token');
     h.ctx.bo = data => h.localStorage.setItem('token', data.token);
-    vm.runInContext('let kl=0,ko=0;\n' + section(main, 'async function nw()', 'const iw=') + '\nglobalThis.renew=nw;', h.ctx);
+    vm.runInContext('let kl=0,ko=0;\n' + section(main, 'async function webNew119011(', 'const iw=') + '\nglobalThis.renew=()=>webNew119011(webNew108925());', h.ctx);
     const pending = h.ctx.renew();
     h.localStorage.setItem('token', 'new-account-token');
     settle(success ? { token: 'old-renewed-token' } : Object.assign(new Error('expired'), { status: 401 }));
-    assert.equal((await pending).reason, 'session-changed');
+    assert.equal((await pending).status, 'superseded');
     assert.equal(h.localStorage.getItem('token'), 'new-account-token');
     assert.deepEqual(h.events, []);
   }
@@ -1277,13 +1362,14 @@ function questionReviewRuntime(fetchAnalysis = async () => null) {
   const ref = value => ({ value });
   const emitted = [], ticks = [];
   const ctx = vm.createContext({ console: { error() {} },
-    d: ref('p1'), ae: ref(1), W: ref(false), P: ref(false), L: ref('result'), f: ref(false),
+    m: ref({}), webNew267941: (a,b)=>a===b, $a:null, Fl:()=>false, webNew1407:{EXPLICIT:'explicit'}, ln() {}, d: ref('p1'), ae: ref(1), W: ref(false), P: ref(false), L: ref('result'), f: ref(false),
     Te: ref({}), I: ref({ 1: { questionId: 'q1', partId: 'p1' }, 2: { questionId: 'q2', partId: 'p1' } }),
     ze: { parts: [] }, H: ref({}), ie: ref(null), he: ref(false), k: ref(null), B: ref({}), yt: ref({}),
     Ou: (p, q) => `${p}::${q}`, Ve: { getQuestionAnalysis: fetchAnalysis },
     Ne: callback => ticks.push(callback), Nt: (kind, indexes) => emitted.push({ kind, indexes: Array.from(indexes) }),
     C: () => false, D() {}, Dn() {}, jn() {},
   });
+  ctx.g = ctx.d;
   vm.runInContext(section(reviewSource, 'function _u()', 'const Cu=') + 'globalThis.$=_u();'
     + section(reviewSource, 'function ct(t)', 'const yt=')
     + section(reviewSource, 'function xxggReviewExplanation', 'const Fo=')
@@ -1320,7 +1406,7 @@ test('only the latest question analysis may start audio and embedded timestamps 
   assert.deepEqual(embedded.emitted, [{ kind: 'play-question', indexes: [5] }]);
 });
 
-const textPanelSource = readBundle(path.join(root, 'assets/TextPanel-CrX6bIZB.js'), 'utf8');
+const textPanelSource = fs.readFileSync(path.join(root, contracts['TextPanel-CrX6bIZB.js'].path), 'utf8');
 function questionAudioRuntime(play = () => Promise.resolve()) {
   const ref = value => ({ value });
   const audio = { currentTime: 0, paused: true, starts: 0,
@@ -1328,23 +1414,29 @@ function questionAudioRuntime(play = () => Promise.resolve()) {
   const groups = [3, 4, 9].map((sentenceIndex, i) => ({ sentenceIndex,
     words: [{ text: 'word', start_time: 10 + i * 2, end_time: 12 + i * 2 }] }));
   const ctx = vm.createContext({
-    O: ref(audio), Je: ref([{ sentenceGroups: groups }]),
-    Ge: ref(groups.map((group, i) => ({ key: `0-${i}-0`, word: group.words[0] }))),
-    C: ref([]), xxggQuestionKeys: ref([]), E: ref, Et: ref('none'),
-    ve: ref(false), oe: ref(false), Le: ref(0), xt: ref(1), H: ref(0), T: ref(true), te: ref(false),
-    o: { currentPartKey: 'p1', audioUrl: 'p1.mp3', answerRevealEnabled: false },
-    Ue: word => !word.text.trim(), Ce() {}, B: callback => callback(),
-    _: (get, watch) => { ctx.watch = watch; },
+    C:ref, Le:ref(false), E:ref(audio), Qt:ref([{sentenceGroups:groups}]),
+    xe:ref(groups.map((group,i)=>({key:'0-'+i+'-0',word:group.words[0]}))),
+    k:ref([]), xxggQuestionKeys:ref([]), L:ref(null), Pe:ref(60), nn:ref(1),
+    Oe:ref(false), ne:ref(false), F:ref(0), fe:ref(''), m:ref(true), ft:ref(true),
+    a:{currentPartKey:'p1',audioUrl:'p1.mp3',answerRevealEnabled:false},
+    B:(get,watch)=>{ ctx.watch=watch; }, Ee(keys){ctx.k.value=keys;},
+    Ye:()=> 'p1|p1.mp3', clearTimeout, setTimeout:()=>0, qr:35, ru:10,
   });
-  vm.runInContext(section(textPanelSource, 'const Ae=', 'function me(i,c)')
-    + section(textPanelSource, 'function he(e,t,n)', 'const et=')
-    + section(textPanelSource, 'function po(e)', 'function yo(e)')
-    + 'let Tt=null,Ve=null,xxggPlaybackGeneration=0,ht=null,bt=null;'
-    + section(textPanelSource, 'function nt()', 'function ko(e)')
-    + 'let Sn=0;'
-    + section(textPanelSource, 'function $o(e)', 'function zo(e)'), ctx);
+  const range=(a,b)=>section(textPanelSource,a,b);
+  vm.runInContext(range('const de=Object.freeze({STARTING:', 'function fl(')
+    + range('function Dt(e)', 'function xo(')
+    + range('function Ve(e,t,n)', 'const Zt=')
+    + range('function Oa(e)', 'const P=Object.freeze')
+    + range('const P=Object.freeze', 'function ce()') + range('function ce()', 'const Po=')
+    + 'let zt=0,ke=0,ze=null,jt="",ht=null;'
+    + range('function rn()', 'let Fn=')
+    + range('function Wt(e)', 'function We()')
+    + range('function Fa(e)', 'function Lt(')
+    + range('function Va(e,t,n)', 'function Ya(')
+    + range('function Yn()', 'function Xn(')
+    + range('let Lr=-1;', 'function Ci(e)'), ctx);
   return { ctx, audio, request(seq, indexes, ready = true, extra = {}) {
-    ctx.watch([{ seq, kind: 'play-question', partKey: 'p1', audioUrl: 'p1.mp3', sentenceIndexes: indexes, ...extra }, ready]);
+    ctx.ft.value=ready; ctx.watch([{ seq, kind: 'play-question', partKey: 'p1', audioUrl: 'p1.mp3', sentenceIndexes: indexes, ...extra }, ready]);
   } };
 }
 
@@ -1352,9 +1444,9 @@ test('hidden-answer playback seeks and stops at question timestamps without sele
   const h = questionAudioRuntime();
   h.request(1, [3, 4]);
   assert.equal(h.audio.currentTime, 10); assert.equal(h.audio.starts, 1);
-  assert.equal(h.ctx.C.value.length, 0);
-  assert.equal(h.ctx.o.answerRevealEnabled, false);
-  h.ctx.wo(14); assert.equal(h.audio.paused, true);
+  assert.equal(h.ctx.k.value.length, 0);
+  assert.equal(h.ctx.a.answerRevealEnabled, false);
+  h.audio.currentTime=14; h.ctx.Qa(); assert.equal(h.audio.paused, true);
   h.request(2, [3, 4]); assert.equal(h.audio.starts, 2);
   h.request(3, [9]); assert.equal(h.audio.currentTime, 14);
   h.request(4, [99]); assert.equal(h.audio.starts, 3);
@@ -1371,8 +1463,8 @@ test('question audio waits for readiness, ignores stale parts, and survives an o
   h.request(2, [9], true, { audioUrl: 'old.mp3' }); assert.equal(h.audio.starts, 1);
   h.request(3, [9], true); assert.equal(h.audio.starts, 2);
   reject[0](new Error('interrupted by newer seek')); await settleEditor();
-  assert.equal(h.ctx.ve.value, true);
-  h.ctx.wo(16); assert.equal(h.audio.paused, true);
+  assert.equal(h.ctx.pe(h.ctx.L.value), true);
+  h.audio.currentTime=16; h.ctx.Qa(); assert.equal(h.audio.paused, true);
 });
 
 function autoPlaybackRuntime() {
@@ -1380,7 +1472,7 @@ function autoPlaybackRuntime() {
   const timer = vm.createContext({});
   vm.runInContext(section(timerSource, 'function ye(e)', 'function vt(e)')
     + section(timerSource, 'const ae=Object.freeze', 'const W=Object.freeze')
-    + 'globalThis.api={plan:Un,availability:Nt,state:xn,reduce:Ln,status:C,action:D,kinds:ae};', timer);
+    + 'globalThis.api={plan:_i,availability:Nt,state:xn,reduce:Ln,status:C,action:D,kinds:ae};', timer);
   const listening = readBundle(path.join(root, 'assets/ListeningExamPage-Cf0rTFNO.js'), 'utf8');
   const player = vm.createContext({ mt: timer.api.kinds, sn: 6, Ut: timer.api.state, dn: timer.api.reduce,
     xe: timer.api.status, Oe: timer.api.action });
@@ -1565,9 +1657,10 @@ test('the sidebar keeps native manual and random launch actions without the reti
     dt: (tag, props, slots) => vnode(tag, props, typeof slots.default === 'function' ? slots.default() : slots),
     Ii: callback => callback, y: value => value && 'value' in Object(value) ? value.value : value,
     x: String, se: value => value, Ce: value => value, ot: value => value });
+  Object.assign(ctx, { T:ctx.I, a:vnode, p:vnode, h() {}, te:()=>null, ot:ctx.dt, y:ctx.y, M:String, ve:ctx.se, Ne:ctx.Ce, Se:'fragment', Ge:ctx.je, Lr:ctx.Ii, lo:ctx.pr, yi:ctx.Ii, We:ctx.je, yt:ctx.ot });
   const actual = fs.readFileSync(path.join(root, mainPath), 'utf8');
-  const modal = section(actual, 'HN={key:0,class:"ielts-mix"', 'r4=xt').replace(/,$/, ';');
-  vm.runInContext('const ' + modal + '\nglobalThis.modal=s4;', ctx);
+  const modal = section(actual, 'ZV={key:0,class:"ielts-mix"', 'hj=Ot').replace(/,$/, ';');
+  vm.runInContext('const ' + modal + '\nglobalThis.modal=fj;', ctx);
   const clicked = [];
   const props = { mixModalOpen: true, mixMode: 'random', mixPhase: 'config', mixKind: 'reading',
     mixItems: [], mixSlotItems: [],

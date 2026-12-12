@@ -53,19 +53,19 @@ function surfaceHarness() {
   const copies = [], downloads = [];
   const ctx = vm.createContext({
     window: { __XXGG_VOCAB_EXPORT__: { ...api, copy: async text => copies.push(text), download: (text, name) => downloads.push({ text, name }) } },
-    M: value => ({ value }), I: get => ({ get value() { return get(); } }),
-    Ue: (source, fn, options = {}) => {
+    L: value => ({ value }), T: get => ({ get value() { return get(); } }),
+    Me: (source, fn, options = {}) => {
       watches.push({ source, fn });
       if (options.immediate) fn(typeof source === 'function' ? source() : source.value, undefined);
-    }, St: async () => {}, L3: () => ({ dispose() {} }),
-    Gt() {}, bn() {}, fo() {}, co() {}, y: value => value,
-    na: 'vw-filter-menu', Q6: 96, Z6: 128, setTimeout, clearTimeout,
+    }, pt: async () => {}, mB: () => ({ dispose() {} }),
+    ti() {}, ys() {}, Qn() {}, Ur() {}, Dt() {}, pn() {}, cn() {}, rr() {}, Ne() {}, eo() {}, y: value => value,
+    na: 'vw-filter-menu', nq: 96, rq: 128, iq: 30, sq: 216, aq: 42, setTimeout, clearTimeout,
   });
-  vm.runInContext(section(main, 'const h$=Object.freeze', 'const M$='), ctx);
-  let component = section(main, 'X6={__name:"SpellingRecallCatalogSurface"', ',J6=["role"');
-  component = component.replace('return Gt(()=>{Ve(),document.addEventListener',
-    'globalThis.surfaceState={part:xxggPart,rows:te,bands:xxggBands,groups:Le,category:D,band:u,exportRows:xxggExportRows,ready:xxggExportReady,status:xxggExportStatus,setPart:xxggSetPart,runExport:xxggRunExport};return Gt(()=>{Ve(),document.addEventListener');
-  vm.runInContext('const ' + component + ';globalThis.component=X6;', ctx);
+  vm.runInContext(section(main, 'const sF=Object.freeze', 'function EF('), ctx);
+  let component = section(main, 'oq={__name:"SpellingRecallCatalogSurface"', ',lq=["role"');
+  component = component.replace('return cn(()=>{Je(),document.addEventListener',
+    'globalThis.surfaceState={part:xxggPart,rows:F,bands:xxggBands,groups:G,category:X,band:c,exportRows:xxggExportRows,ready:xxggExportReady,status:xxggExportStatus,setPart:xxggSetPart,runExport:xxggRunExport};return cn(()=>{Je(),document.addEventListener');
+  vm.runInContext('const ' + component + ';globalThis.component=oq;', ctx);
   const props = Object.fromEntries(Object.entries(ctx.component.props).map(([key, spec]) => [key,
     typeof spec.default === 'function' && spec.type?.name !== 'Function' ? spec.default() : spec.default]));
   const rows = [
@@ -83,8 +83,8 @@ function surfaceHarness() {
   function flush() {
     for (const w of watches) {
       // Only the two selection stabilizers need simulated Vue watcher updates.
-      if (typeof w.source === 'object' && !Array.isArray(w.source) && /Cf\(/.test(String(w.fn))) w.fn(w.source.value);
-      if (typeof w.source === 'function' && /Ef\(/.test(String(w.fn))) w.fn(w.source());
+      if (typeof w.source === 'object' && !Array.isArray(w.source) && /Mm\(/.test(String(w.fn))) w.fn(w.source.value);
+      if (typeof w.source === 'function' && /\$m\(/.test(String(w.fn))) w.fn(w.source());
     }
   }
   return { ctx, props, rows, state: ctx.surfaceState, copies, downloads, flush };
@@ -103,7 +103,7 @@ test('native surface combines state/Part/category filters, exports all letter ba
   await h.state.runExport('download');
   assert.equal(h.downloads[0].text, h.copies[0]);
   assert.match(h.downloads[0].name, /\.txt$/);
-  const enriched = h.ctx.xf({ ...h.rows[0], phonetic: '/ˈæpəl/', pos: 'noun' }, 'authenticated');
+  const enriched = h.ctx.Pm({ ...h.rows[0], phonetic: '/ˈæpəl/', pos: 'noun' }, 'authenticated');
   assert.equal(api.formatRow(enriched), 'apple | /ˈæpəl/ | n. | 苹果');
   await h.state.setPart('1'); h.flush();
   assert.deepEqual(Array.from(h.state.exportRows.value, r => r.word), ['apple', 'hotel']);

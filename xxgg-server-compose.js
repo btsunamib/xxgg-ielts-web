@@ -1447,11 +1447,45 @@
     });
   }
 
-  function submitUnitSubset(unitId, channel, subset, comp) {
+  // A mixed paper is graded as independent attempts. Keep each annotation
+  // with its own Part and retain the server's identity for later review.
+  function unitSnapshot(snapshot, parts) {
+    if (!snapshot || !isArray(snapshot.annotations)) return undefined;
+    var ids = parts.map(partIdOf);
+    return { version: snapshot.version, annotations: snapshot.annotations.filter(function (row) {
+      return row && ids.indexOf(str(row.partId)) !== -1;
+    }) };
+  }
+
+  function reviewChild(part, index, results, comp) {
+    var pid = partIdOf(part);
+    var uid = str(part.originalUnitId || part.unitId || (comp.partUnits || {})[pid]);
+    var result = asArray(results).find(function (row) {
+      return uid && str(row.unitId) === uid && row.resultId;
+    });
+    var child = {
+      slot: str(part.slot || ('P' + (index + 1))),
+      partNo: str(part.partNum || part.partNo || ('Part ' + (index + 1))),
+      partId: pid, originalUnitId: uid
+    };
+    if (result) {
+      child.resultId = str(result.resultId);
+      child.attemptResolution = 'pinned';
+      child.annotationSnapshot = result.annotationSnapshot;
+      child.noteScope = result.noteScope;
+      child.noteQuestionIds = result.noteQuestionIds;
+    } else {
+      child.attemptResolution = 'legacy_fallback';
+    }
+    return child;
+  }
+
+  function submitUnitSubset(unitId, channel, subset, snapshot) {
     var body = {
       unitId: str(unitId),
       channel: normalizeChannel(channel) || str(channel) || 'reading',
-      parts: subset
+      parts: subset,
+      annotationSnapshot: snapshot
     };
     var url = apiBase() + '/practice/v1/attempts';
     return requestUpstream(url, {
@@ -1465,6 +1499,7 @@
         unitId: str(unitId),
         ok: !!(res && res.ok && resultId),
         resultId: resultId,
+        annotationSnapshot: data && data.annotationSnapshot,
         status: res ? num(res.status, 0) : 0,
         code: str(raw.code !== undefined && raw.code !== null ? raw.code : ''),
         msg: str(raw.msg || raw.message || ''),
@@ -1477,7 +1512,8 @@
   function handleMixedAttempts(ctx) {
     var id = decodeURIComponent(str(ctx.params[0]));
     return readBody(ctx.input, ctx.init).then(function (body) {
-      var signature = JSON.stringify({ channel: body && body.channel, parts: body && body.parts });
+      var signature = JSON.stringify({ owner: ownerKey(), channel: body && body.channel,
+        parts: body && body.parts, annotationSnapshot: body && body.annotationSnapshot });
       var current = mixedSubmissions[id];
       if (current) return current.signature === signature ? current.promise.then(function (res) { return res.clone(); })
         : fail('MIXED_PRACTICE_SUBMISSION_IN_PROGRESS', 409);
@@ -1502,6 +1538,8 @@
     }
     var channel = normalizeChannel(b.channel) || normalizeChannel(comp.channel) || 'reading';
     var submitted = asArray(b.parts);
+    var submitOwner = ownerKey();
+    if (comp.attemptOwner && comp.attemptOwner !== submitOwner) return fail('MIXED_PRACTICE_ACCOUNT_CHANGED', 409);
 
     // Mark that the submit request actually reached this module, before any
     // upstream work. If the panel later shows this "start" text and nothing
@@ -1556,6 +1594,8 @@
       }
 
       if (unknown.length) return fail('MIXED_PRACTICE_UNKNOWN_PART', 422);
+      if (ownerKey() !== submitOwner) return fail('MIXED_PRACTICE_ACCOUNT_CHANGED', 409);
+      comp.attemptOwner = submitOwner;
       var accepted = isPlainObject(comp.acceptedSubmissions) ? comp.acceptedSubmissions : {};
       comp.acceptedSubmissions = accepted;
 
@@ -1567,15 +1607,16 @@
       var jobPromises = [];
       for (var oi = 0; oi < order.length; oi++) {
         jobPromises.push((function (uid) {
-          var signature = JSON.stringify({ channel: channel, parts: buckets[uid] });
+          var snapshot = unitSnapshot(b.annotationSnapshot, buckets[uid]);
+          var signature = JSON.stringify({ channel: channel, parts: buckets[uid], annotationSnapshot: snapshot });
           var saved = accepted[uid];
           if (saved && saved.signature === signature && saved.resultId) {
-            return Promise.resolve({ unitId: uid, ok: true, resultId: saved.resultId });
+            return Promise.resolve({ unitId: uid, ok: true, resultId: saved.resultId, annotationSnapshot: saved.annotationSnapshot });
           }
-          return submitUnitSubset(uid, channel, buckets[uid], comp).then(function (r) {
+          return submitUnitSubset(uid, channel, buckets[uid], snapshot).then(function (r) {
             if (r.ok) {
-              accepted[uid] = { signature: signature, resultId: r.resultId };
-              var owner = ownerKey();
+              accepted[uid] = { signature: signature, resultId: r.resultId, annotationSnapshot: r.annotationSnapshot };
+              var owner = submitOwner;
               if (owner) {
                 if (!composeStore.doneUnitsByOwner) composeStore.doneUnitsByOwner = {};
                 if (!composeStore.doneUnitsByOwner[owner]) composeStore.doneUnitsByOwner[owner] = {};
@@ -1594,6 +1635,7 @@
       }
 
       return Promise.all(jobPromises).then(function (jobs) {
+        if (ownerKey() !== submitOwner) return fail('MIXED_PRACTICE_ACCOUNT_CHANGED', 409);
         var unitResultIds = [];
         var failures = [];
         for (var j = 0; j < jobs.length; j++) {
@@ -1657,6 +1699,11 @@
             return requestUpstream(url, { method: 'GET' }, UPSTREAM_TIMEOUT_MS)
               .then(function (res) {
                 if (!res || !res.ok) return;
+                if (res.data) {
+                  job.annotationSnapshot = res.data.annotationSnapshot || job.annotationSnapshot;
+                  job.noteScope = res.data.noteScope;
+                  job.noteQuestionIds = res.data.noteQuestionIds;
+                }
                 harvested += harvestFromReview(res.data, job.unitId, comp.partUnits, comp.groupUnits);
               }, function () { /* ignore */ });
           })(unitResults[h]));
@@ -1675,7 +1722,10 @@
             channel: channel,
             resultId: unitResultIds[0],
             unitResultIds: unitResultIds,
-            unitResults: unitResults.map(function (job) { return { unitId: job.unitId, resultId: job.resultId }; }),
+            unitResults: unitResults.map(function (job) {
+              return { unitId: job.unitId, resultId: job.resultId, annotationSnapshot: job.annotationSnapshot,
+                noteScope: job.noteScope, noteQuestionIds: job.noteQuestionIds };
+            }),
             failures: failures,
             parts: graded.parts,
             details: graded.details,
@@ -1709,6 +1759,7 @@
           return ok({
             compositionId: id,
             status: 'submitted',
+            children: examParts.map(function (part, index) { return reviewChild(part, index, unitResults, comp); }),
             resultId: unitResultIds[0],
             unitResultIds: unitResultIds
           });
@@ -1740,6 +1791,9 @@
   function handleMixedReview(ctx) {
     var id = decodeURIComponent(str(ctx.params[0]));
     var comp = getComposition(id);
+    if (comp && comp.attemptOwner && comp.attemptOwner !== ownerKey()) {
+      return Promise.resolve(fail('MIXED_PRACTICE_ACCOUNT_CHANGED', 409));
+    }
 
     if (!comp) {
       return Promise.resolve(fail('MIXED_PRACTICE_COMPOSITION_NOT_FOUND', 404));
@@ -1760,12 +1814,7 @@
       var children = [];
       for (var i = 0; i < parts.length; i++) {
         var p = parts[i] || {};
-        children.push({
-          slot: str(p.slot || ('P' + (i + 1))),
-          partNo: str(p.partNum || p.partNo || ('Part ' + (i + 1))),
-          partId: partIdOf(p),
-          originalUnitId: str(p.originalUnitId || p.unitId || '')
-        });
+        children.push(reviewChild(p, i, attempt && attempt.unitResults, comp));
       }
       if (!children.length) {
         var slots = asArray(comp.slots);

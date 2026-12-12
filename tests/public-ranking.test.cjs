@@ -202,13 +202,9 @@ test('shipped ranking defaults to accuracy while preserving report-count selecti
   };
   const ctx = vm.createContext({});
   vm.runInContext([
-    'const ' + section('Ao=Object.freeze(', 'function Dv('),
-    section('function gN(', 'const pN='),
-    section('function Dv(', 'function cN('),
-    section('function dN(', 'function ia('),
-    section('function sa(', 'function fN('),
-    section('function rv(', 'function ja('),
-    'globalThis.defaults=dN; globalThis.choose=sa; globalThis.mapStatus=rv;'
+    'const ' + section('xu=Object.freeze(["alpha"', 'const SV='),
+    section('function U1(e)', 'function Vl(e)'),
+    'globalThis.defaults=yV; globalThis.choose=al; globalThis.mapStatus=U1;'
   ].join('\n'), ctx);
   const defaults = ctx.defaults();
   assert.equal(defaults.defaultDisplayMode, 'accuracy');
@@ -220,6 +216,6 @@ test('shipped ranking defaults to accuracy while preserving report-count selecti
   assert.equal(ctx.defaults({ display: ['reportCount'] }).defaultDisplayMode, 'reportCount');
   const mapped = ctx.mapStatus({ progressStatus: 'done', myAccuracy: 0, averageAccuracy: 70 });
   assert.equal(mapped.status, 'done'); assert.equal(mapped.myAcc, 0); assert.equal(mapped.avgAcc, 70);
-  assert.ok(bundle.includes('c=M("accuracy"),h=I(()=>dN'));
-  assert.ok(bundle.includes('vc=M("accuracy"),pc=M([])'));
+  assert.ok(bundle.includes('c=L("accuracy"),f=T(()=>yV'));
+  assert.ok(bundle.includes('iv=L("accuracy"),sv=L([])'));
 });

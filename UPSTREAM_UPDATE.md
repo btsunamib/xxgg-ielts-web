@@ -1,4 +1,19 @@
-# Desktop renderer update: 0.9.17-rc.2
+# Desktop renderer update: 0.9.24-rc.1
+
+Updated the web renderer from 0.9.17-rc.2 on 2026-12-12. The Windows installer was extracted without running it. Only the renderer assets are deployed.
+
+- Official channel: https://static.9fnnn.com/electron/stable/latest.yml
+- Release date: 2026-12-11T03:09:13.265Z
+- Installer: jiufenxuezhang-ielts-setup-0.9.24-rc.1.exe
+- Verified installer SHA-512 (base64): `mL6B82Mi5LM2Z7mmVZoGhPh4DMOztHIDaAaXt32Sl9cyKkYBtP1upetTsPORGx/8ZUKKWjHIHEiXc+VR2/8Gbw==`
+
+The new graph contains 25 JavaScript modules and nine lazy routes, including vocabulary dictation. The new review controls support article annotations, tags, and highlight preferences. Account features depend on the upstream service. Previously published modules remain available for open tabs.
+
+The web adapters retain the public Top 50, accuracy defaults, mixed practice, review recovery, question audio, four-Part playback, login reminder and vocabulary TXT export. Part filters now also work with the native vocabulary favorites filter. Mixed practice splits submitted annotations by Part and retains each server result ID for reopening notes. A legacy record without a matching server result cannot save new article annotations.
+
+Run `node --test tests/*.test.cjs` to verify all 143 checks. These include bundle digests, route linking, note requests, mixed result associations and submission retries after reload. Chrome checks used the public catalogue and vocabulary service and a simulated account for review. Real account writes and cross-device sync were not tested.
+
+## Previous desktop renderer update: 0.9.17-rc.2
 
 Updated from 0.9.16-rc.3 using the official desktop installer, without running the Windows application.
 

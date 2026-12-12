@@ -5,6 +5,16 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const root = path.resolve(__dirname, '..');
 
+test('all shipped renderer files match their tested SHA-256, including the new review and dictation modules', () => {
+  const { createHash } = require('node:crypto');
+  const contracts = Object.values(require('./bundle-contracts.json'));
+  assert.equal(contracts.length, 25);
+  for (const contract of contracts) {
+    const bytes = fs.readFileSync(path.join(root, contract.path));
+    assert.equal(createHash('sha256').update(bytes).digest('hex'), contract.sha256, contract.path);
+  }
+});
+
 test('first navigation to every lazy page reuses the HTML entry module and Vue/router instance', () => {
   // Compile and link the actual shipped ES modules. Module identity includes
   // query strings, just as it does in a browser; a query on only the HTML entry
@@ -20,9 +30,9 @@ test('first navigation to every lazy page reuses the HTML entry module and Vue/r
     const entry = new URL(html.match(/type="module"[^>]*src="([^"]+)"/)[1], site).href;
     const filename = path.basename(new URL(entry).pathname);
     const source = fs.readFileSync('assets/' + filename, 'utf8');
-    const routes = source.slice(source.indexOf('fU=[{path:'));
+    const routes = source.slice(source.indexOf('=[{path:'));
     const pageRoutes = [...routes.matchAll(/import\("(\.\/[^"?]+\.js)"\)/g)].map(m => m[1]);
-    assert.equal(pageRoutes.length, 8, 'all eight deployed lazy routes are covered');
+    assert.equal(pageRoutes.length, 9, 'all nine deployed lazy routes are covered');
     const pages = [...new Set(pageRoutes)];
     const context = vm.createContext({});
     const cache = new Map();
@@ -66,7 +76,7 @@ test('JS chunks have fresh URLs across the full dependency graph, with valid pre
 });
 
 test('previous deployed module graphs remain available to tabs opened before an update', () => {
-  for (const entry of ['index-e7f3166d.js', 'index-16ba4ae5.js']) {
+  for (const entry of ['index-5c7298db.js', 'index-e7f3166d.js', 'index-16ba4ae5.js']) {
     const visited = new Set();
     function walk(name) {
       if (visited.has(name)) return;
