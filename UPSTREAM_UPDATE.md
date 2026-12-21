@@ -11,7 +11,15 @@ The new graph contains 25 JavaScript modules and nine lazy routes, including voc
 
 The web adapters retain the public Top 50, accuracy defaults, mixed practice, review recovery, question audio, four-Part playback, login reminder and vocabulary TXT export. Part filters now also work with the native vocabulary favorites filter. Mixed practice splits submitted annotations by Part and retains each server result ID for reopening notes. A legacy record without a matching server result cannot save new article annotations.
 
-Run `node --test tests/*.test.cjs` to verify all 143 checks. These include bundle digests, route linking, note requests, mixed result associations and submission retries after reload. Chrome checks used the public catalogue and vocabulary service and a simulated account for review. Real account writes and cross-device sync were not tested.
+Run `node --test tests/*.test.cjs` to verify all 149 checks. These include bundle digests, route linking, note requests, mixed result associations and submission retries after reload. Chrome checks used the public catalogue and vocabulary service and a simulated account for review. Real account writes and cross-device sync were not tested.
+
+## Public Top 50 progress during session renewal (2026-12-21)
+
+The renderer renews the login session at startup while the catalogue loads. The ranking adapter used to discard personal progress whenever the token changed, even for the same student. Returning from practice triggered another read and made the missing scores appear.
+
+The adapter now checks the session again before reading progress. It picks up a completed sign-in and accepts token renewal only when the stored student ID matches. If renewal interrupts a batch, the adapter discards all partial results and retries once with the new token. A logout or account switch leaves only public data for that request. Personal status requests bypass the browser cache.
+
+Chromium tests with a simulated account verified all 350 rows across reading and listening on first open with a stable session, renewal during catalogue loading and renewal during progress loading. No real attempts were submitted.
 
 ## Previous desktop renderer update: 0.9.17-rc.2
 

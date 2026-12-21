@@ -78,11 +78,11 @@ test('failure leaves original official response intact; other origins, rows and 
   assert.equal(calls.length - before, 3);
 });
 
-function progressHarness(units, getStatus, token = 'student-a') {
+function progressHarness(units, getStatus, token = 'student-a', user = null) {
   const calls = [];
   const window = {
     Response, AbortController, setTimeout, clearTimeout,
-    localStorage: { getItem: () => token },
+    localStorage: { getItem: key => key === 'token' ? token : key === 'user' ? JSON.stringify(user) : null },
     __XXGG_WEB_CONFIG__: { practiceApiBaseUrl: 'https://api.test/api' },
     fetch: async (input, init) => {
       const url = new URL(typeof input === 'string' ? input : input.url);
@@ -91,17 +91,100 @@ function progressHarness(units, getStatus, token = 'student-a') {
       if (url.pathname.endsWith('/high-frequency/albums')) list = [{ albumId: 'official', slots: [] }];
       else if (url.pathname.endsWith('/unit-status')) {
         list = await getStatus(url.searchParams.get('unitIds').split(','), init);
-      } else if (url.pathname.endsWith('/units')) list = units;
+      } else if (url.pathname.endsWith('/units')) list = typeof units === 'function' ? await units() : units;
       else list = [{ id: 'source' }];
       return new Response(JSON.stringify({ code: '200', data: { list } }));
     }
   };
   vm.runInNewContext(source, { window, URL, Map, Set, Number, Date, Promise });
   return {
-    calls, switchAccount: value => { token = value; },
+    calls, switchAccount: (value, profile = null) => { token = value; user = profile; },
     load: async () => (await (await window.fetch('https://api.test/api/practice/v1/high-frequency/albums')).json()).data.list
   };
 }
+
+test('cold Top 50 uses the same student’s new token if renewal finishes during the public catalogue load', async () => {
+  const h = progressHarness(() => {
+    h.switchAccount('renewed', { userId: '42' });
+    return [unit('r', 8), unit('l', 7, 'listening', 'Part 4')];
+  }, ids => ids.map(unitId => ({
+    unitId, progressStatus: 'done', myAccuracy: unitId === 'r' ? 87 : 0
+  })), 'original', { id: 42 });
+  const albums = await h.load();
+  assert.equal(albums[0].slots[0].list[0].myAccuracy, 87);
+  assert.equal(albums[1].slots[3].list[0].myAccuracy, 0);
+  assert.deepEqual(h.calls.filter(c => c.url.pathname.endsWith('/unit-status')).map(c => c.init.headers.token), ['renewed']);
+});
+
+test('renewal during progress restarts all batches without mixing earlier scores or result links', async () => {
+  const units = [];
+  for (let part = 1; part <= 4; part++) {
+    for (let i = 0; i < 50; i++) units.push(unit(`${part}-${i}`, i, 'listening', `Part ${part}`));
+  }
+  const student = { id: '42', userId: '42' };
+  const h = progressHarness(units, (ids, init) => {
+    if (init.headers.token === 'original') {
+      if (ids[0].startsWith('4-')) h.switchAccount('renewed', student);
+      return ids.map(unitId => ({ unitId, progressStatus: 'done', myAccuracy: 99, resultId: 'old' }));
+    }
+    return ids.filter(id => id !== '1-0').map(unitId => ({
+      unitId, progressStatus: 'done', myAccuracy: 0, resultId: 'new-' + unitId
+    }));
+  }, 'original', student);
+  const rows = (await h.load())[1].slots.flatMap(slot => slot.list);
+  assert.equal(rows.length, 200);
+  const missing = rows.find(r => r.id === '1-0');
+  assert.equal(missing.myAccuracy, undefined);
+  assert.equal(missing.resultId, undefined);
+  assert.ok(rows.filter(r => r !== missing).every(r => r.myAccuracy === 0 && r.resultId === 'new-' + r.id));
+  assert.equal(h.calls.filter(c => c.url.pathname.endsWith('/units')).length, 1);
+  assert.equal(h.calls.filter(c => c.init?.headers.token === 'renewed').length, 4);
+});
+
+test('a second renewal during the retry stops the read and leaves public averages intact', async () => {
+  const student = { id: '42' };
+  let count = 0;
+  const h = progressHarness([{ ...unit('a', 8), averageAccuracy: 71 }], () => {
+    if (++count <= 2) h.switchAccount('renewed-' + count, student);
+    return [{ unitId: 'a', myAccuracy: 99, resultId: 'outdated' }];
+  }, 'original', student);
+  const row = (await h.load())[0].slots[0].list[0];
+  assert.equal(count, 2);
+  assert.equal(row.myAccuracy, undefined);
+  assert.equal(row.resultId, undefined);
+  assert.equal(row.averageAccuracy, 71);
+});
+
+test('a login completed during anonymous catalogue loading supplies progress on the first view', async () => {
+  const h = progressHarness(() => {
+    h.switchAccount('signed-in', { id: '42' });
+    return [unit('r', 8)];
+  }, ids => ids.map(unitId => ({ unitId, myAccuracy: 65 })), '');
+  assert.equal((await h.load())[0].slots[0].list[0].myAccuracy, 65);
+});
+
+test('switching accounts during the public load waits for a new ranking request before reading progress', async () => {
+  const h = progressHarness(() => {
+    h.switchAccount('b', { id: 'second' });
+    return [unit('r', 8)];
+  }, ids => ids.map(unitId => ({ unitId, myAccuracy: 65 })), 'a', { id: 'first' });
+  assert.equal((await h.load())[0].slots[0].list[0].myAccuracy, undefined);
+  assert.equal(h.calls.filter(c => c.url.pathname.endsWith('/unit-status')).length, 0);
+  assert.equal((await h.load())[0].slots[0].list[0].myAccuracy, 65);
+});
+
+test('a different, conflicting or logged-out account cannot take over a pending ranking', async () => {
+  for (const [token, user] of [['b', { id: 9 }], ['b', { userId: '42', id: '9' }], ['', null], ['a', { id: 9 }]]) {
+    const h = progressHarness([unit('r', 8)], ids => {
+      h.switchAccount(token, user);
+      return ids.map(unitId => ({ unitId, myAccuracy: 99, resultId: 'student-a' }));
+    }, 'a', { id: '42' });
+    const row = (await h.load())[0].slots[0].list[0];
+    assert.equal(row.myAccuracy, undefined);
+    assert.equal(row.resultId, undefined);
+    assert.equal(h.calls.filter(c => c.url.pathname.endsWith('/unit-status')).length, 1);
+  }
+});
 
 test('progress maps by source unit ID, retains 0%, result links and public averages, and refreshes without caching personal data', async () => {
   let finished = false;
@@ -132,7 +215,10 @@ test('progress maps by source unit ID, retains 0%, result links and public avera
   });
   const privateCalls = h.calls.filter(c => c.url.pathname.endsWith('/unit-status'));
   assert.equal(privateCalls.length, 2, 'progress is read on every refresh');
-  privateCalls.forEach(c => assert.equal(c.init.headers.token, 'student-a'));
+  privateCalls.forEach(c => {
+    assert.equal(c.init.headers.token, 'student-a');
+    assert.equal(c.init.cache, 'no-store');
+  });
 });
 
 test('all seven Top 50 Parts get progress in batches of 50 with at most three concurrent requests', async () => {

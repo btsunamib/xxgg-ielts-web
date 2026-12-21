@@ -53,19 +53,23 @@
   function accountToken() {
     try { return root.localStorage.getItem('token') || ''; } catch (_) { return ''; }
   }
-  function hydrateProgress(albums, token) {
-    // Deep-copy the public cache; this result belongs only to this request.
-    var result = JSON.parse(JSON.stringify(albums));
-    if (!token) return Promise.resolve(result);
-    var rows = [], ids = [], seen = new Set(), statuses = new Map();
-    result.forEach(function (album) { album.slots.forEach(function (slot) {
-      slot.list.forEach(function (row) {
-        rows.push(row);
-        var id = String(row.id);
-        if (!seen.has(id)) { seen.add(id); ids.push(id); }
-      });
-    }); });
-    var next = 0;
+  function accountSession() {
+    var token = accountToken();
+    if (!token) return null;
+    // Match the renderer's renewal check. Conflicting IDs cannot prove ownership.
+    var owner = '';
+    try {
+      var user = JSON.parse(root.localStorage.getItem('user') || '{}') || {};
+      var id = String(user.id || ''), userId = String(user.userId || '');
+      if (!id || !userId || id === userId) owner = userId || id;
+    } catch (_) {}
+    return { token: token, owner: owner };
+  }
+  function sameAccount(a, b) {
+    return a.owner === b.owner && (a.token === b.token || !!a.owner);
+  }
+  function loadStatuses(unitIds, token) {
+    var ids = Array.from(unitIds), next = 0, statuses = new Map();
     function worker() {
       var start = next; next += 50;
       if (start >= ids.length || accountToken() !== token) return Promise.resolve();
@@ -73,7 +77,7 @@
         encodeURIComponent(ids.slice(start, start + 50).join(','));
       var controller = new root.AbortController();
       var timer = root.setTimeout(function () { controller.abort(); }, 15000);
-      return inner(url, { method: 'GET', mode: 'cors', credentials: 'omit',
+      return inner(url, { method: 'GET', mode: 'cors', credentials: 'omit', cache: 'no-store',
         headers: { Accept: 'application/json', token: token }, signal: controller.signal
       }).then(function (res) {
         if (!res.ok) throw new Error('Unit status unavailable');
@@ -84,14 +88,37 @@
         body.data.list.forEach(function (status) {
           if (!status) return;
           var id = String(status.unitId == null ? status.id : status.unitId);
-          if (seen.has(id)) statuses.set(id, status);
+          if (unitIds.has(id)) statuses.set(id, status);
         });
       }).catch(function () {
         // Keep the public rows/averages available and retry progress next load.
       }).finally(function () { root.clearTimeout(timer); }).then(worker);
     }
-    return Promise.all([worker(), worker(), worker()]).then(function () {
-      if (accountToken() !== token) return result;
+    return Promise.all([worker(), worker(), worker()]).then(function () { return statuses; });
+  }
+  function hydrateProgress(albums, requestedSession) {
+    // Login or automatic renewal can finish while the public catalogue loads.
+    var session = accountSession();
+    var result = JSON.parse(JSON.stringify(albums));
+    if (!session || (requestedSession && !sameAccount(requestedSession, session)))
+      return Promise.resolve(result);
+    var rows = [], ids = new Set();
+    result.forEach(function (album) { album.slots.forEach(function (slot) {
+      slot.list.forEach(function (row) {
+        rows.push(row);
+        ids.add(String(row.id));
+      });
+    }); });
+    function read(current, canRetry) {
+      return loadStatuses(ids, current.token).then(function (statuses) {
+        var latest = accountSession();
+        if (!latest || !sameAccount(current, latest)) return result;
+        // Never mix batches from two tokens. Retry once for the same student.
+        if (latest.token !== current.token) return canRetry ? read(latest, false) : result;
+        return merge(statuses);
+      });
+    }
+    function merge(statuses) {
       rows.forEach(function (row) {
         var status = statuses.get(String(row.id));
         if (!status) return;
@@ -103,7 +130,8 @@
         if (status.averageAccuracy != null) row.averageAccuracy = status.averageAccuracy;
       });
       return result;
-    });
+    }
+    return read(session, true);
   }
   function publicJson(path) {
     return inner(base.replace(/\/$/, '') + path, {
@@ -145,12 +173,12 @@
     if (method !== 'GET' || url.origin !== api.origin ||
         url.pathname !== api.pathname.replace(/\/$/, '') + '/practice/v1/high-frequency/albums')
       return inner(input, init);
-    var token = accountToken();
+    var session = accountSession();
     return inner(input, init).then(function (res) {
       if (!res.ok) return res;
       return res.clone().json().then(function (body) {
         if (String(body.code) !== '200' || !body.data || !Array.isArray(body.data.list)) return res;
-        return load().then(function (albums) { return hydrateProgress(albums, token); }).then(function (albums) {
+        return load().then(function (albums) { return hydrateProgress(albums, session); }).then(function (albums) {
           body.data.list = albums.concat(body.data.list);
           return new root.Response(JSON.stringify(body), { status: res.status,
             statusText: res.statusText, headers: res.headers });
