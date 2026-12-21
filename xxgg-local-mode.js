@@ -211,24 +211,35 @@
     button.type = 'button';
     button.textContent = '去登录';
     button.style.cssText = 'flex:none;padding:8px 14px;border:0;border-radius:8px;background:#805511;color:white;font:inherit;cursor:pointer;';
-    button.addEventListener('click', function () {
-      // Reuse the application's own login dialog and authentication flow.
-      var login = doc.querySelector('.ielts-login-banner-btn');
-      if (!login) {
-        var items = doc.querySelectorAll('.ielts-sb-acct-pop-item');
-        for (var i = 0; i < items.length; i++) {
-          if (/登录\s*\/\s*注册/.test(items[i].textContent)) { login = items[i]; break; }
+    // Library hints use the same button class and can open an external page.
+    var loginSelector = '.ielts-login-banner[aria-label="登录提示"] > button.ielts-login-banner-btn';
+    var settingsSelector = '.ielts-rail-settings > button[aria-haspopup="menu"]';
+    function clickMenuLogin() {
+      var items = doc.querySelectorAll('.ielts-rail-settings .ielts-sb-acct-pop-item[role="menuitem"]');
+      for (var i = 0; i < items.length; i++) {
+        if (/^\s*登录\s*\/\s*注册\s*$/.test(items[i].textContent)) {
+          items[i].click();
+          return;
         }
       }
-      if (login) login.click();
-      else W.location.href = new URL('./#/', doc.baseURI || W.location.href).href;
+    }
+    button.addEventListener('click', function () {
+      var login = doc.querySelector(loginSelector);
+      if (login) return login.click();
+      // Some views only offer login in Settings. Vue mounts its menu on demand.
+      var settings = doc.querySelector(settingsSelector);
+      if (!settings) return;
+      if (settings.getAttribute('aria-expanded') === 'true') return clickMenuLogin();
+      settings.click();
+      Promise.resolve().then(clickMenuLogin);
     });
     notice.appendChild(message);
     notice.appendChild(button);
     var previous = null;
     function sync() {
       var token = lsGet(TOKEN_KEY);
-      var visible = !token || isLocalTokenValue(token);
+      var visible = (!token || isLocalTokenValue(token)) && !doc.querySelector('.ielts-auth');
+      if (visible) button.hidden = !doc.querySelector(settingsSelector) && !doc.querySelector(loginSelector);
       if (visible === previous) return;
       previous = visible;
       if (visible) doc.body.appendChild(notice);

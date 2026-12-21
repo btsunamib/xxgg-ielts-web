@@ -11,7 +11,11 @@ The new graph contains 25 JavaScript modules and nine lazy routes, including voc
 
 The web adapters retain the public Top 50, accuracy defaults, mixed practice, review recovery, question audio, four-Part playback, login reminder and vocabulary TXT export. Part filters now also work with the native vocabulary favorites filter. Mixed practice splits submitted annotations by Part and retains each server result ID for reopening notes. A legacy record without a matching server result cannot save new article annotations.
 
-Run `node --test tests/*.test.cjs` to verify all 149 checks. These include bundle digests, route linking, note requests, mixed result associations and submission retries after reload. Chrome checks used the public catalogue and vocabulary service and a simulated account for review. Real account writes and cross-device sync were not tested.
+Run `node --test tests/*.test.cjs` to verify all 153 checks. These include bundle digests, route linking, note requests, mixed result associations and submission retries after reload. Chrome checks used the public catalogue and vocabulary service and a simulated account for review. Real account writes and cross-device sync were not tested.
+
+## Login reminder (2026-12-21)
+
+The library help link and the native login button share a CSS class. The bottom reminder now targets the labelled login prompt. On pages without that prompt it opens the login item in Settings. The reminder hides while the email form is open. If neither login entry is available, the warning remains visible without a button so the visitor stays on the current page.
 
 ## Public Top 50 progress during session renewal (2026-12-21)
 
